@@ -1,0 +1,20 @@
+pdf2md
+Copyright 2026 pdf2md contributors
+
+This product includes software developed by the PaddlePaddle project
+(https://www.paddlepaddle.org.cn/), licensed under the Apache License 2.0:
+
+  - PaddlePaddle  (https://github.com/PaddlePaddle/Paddle)
+  - PaddleOCR     (https://github.com/PaddlePaddle/PaddleOCR)
+  - PaddleX       (https://github.com/PaddlePaddle/PaddleX)
+
+It uses model weights published by PaddlePaddle on Hugging Face
+(https://huggingface.co/PaddlePaddle), also licensed under the Apache
+License 2.0. Those weights are downloaded on demand at runtime and are not
+part of this repository.
+
+The optional GUI uses Qt for Python (PySide6), licensed under
+LGPL-3.0-only (or GPL-2.0-only / GPL-3.0-only); it is installed as a
+separate package and dynamically linked.
+
+See THIRD_PARTY_LICENSES.md for the full list.

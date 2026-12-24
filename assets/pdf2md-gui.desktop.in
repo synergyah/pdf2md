@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=pdf2md (PDF to Markdown)
+Comment=Convert scanned PDFs to Markdown locally (PaddleOCR PP-StructureV3)
+Exec=@EXEC@
+Icon=application-pdf
+Terminal=false
+Categories=Office;Graphics;
+MimeType=application/pdf;
+StartupWMClass=pdf2md-gui

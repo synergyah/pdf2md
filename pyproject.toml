@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdf2md"
+version = "0.2.0"
+description = "Convert scanned PDFs to Markdown locally with PaddleOCR PP-StructureV3 (CLI + PySide6 GUI)"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.10,<3.14"
+authors = [{ name = "pdf2md contributors" }]
+keywords = ["pdf", "ocr", "markdown", "scanned-documents", "paddleocr", "pp-structurev3"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Text Processing :: Markup :: Markdown",
+    "Topic :: Multimedia :: Graphics :: Capture :: Scanners",
+]
+# Pinned to the versions tested together (see README: "Verified").
+dependencies = [
+    "paddlepaddle==3.2.2",
+    "paddleocr==3.8.0",
+    "paddlex[ocr]==3.8.0",
+]
+
+[project.optional-dependencies]
+gui = ["pyside6-essentials==6.12.1"]
+
+[project.scripts]
+pdf2md = "pdf2md.cli:main"
+pdf2md-gui = "pdf2md.gui:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
