@@ -47,6 +47,7 @@ Debug / test options (no clicking needed):
   --auto-start                start conversion immediately
   --auto-balanced             tick the Balanced checkbox
   --auto-answer yes|no        answer the model-download dialog automatically
+  --auto-download PROFILE     press Download for PROFILE (fast|balanced|full)
   --auto-cancel-after MS      cancel after MS milliseconds
   --screenshot PATH.png       save a window screenshot (after 1.2 s)
   --quit-on-done              close the window when the job finishes
@@ -520,7 +521,7 @@ class MainWindow(QMainWindow):
             return
         self._run_convert()
 
-    def _run_convert(self):
+    def _run_convert(self, keep_log: bool = False):
         if not self.pdf:
             return
         self._save_config()
@@ -528,7 +529,8 @@ class MainWindow(QMainWindow):
         self.out_dir = None
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.log.clear()
+        if not keep_log:
+            self.log.clear()
         args = _cli_command(
             str(self.pdf),
             "--profile", "balanced" if self.balanced_cb.isChecked() else "fast",
@@ -686,12 +688,13 @@ class MainWindow(QMainWindow):
             prof = self.download_profile or "fast"
             ready = ok and models_present(profile_models(prof, self._current_lang()))
             if ready:
-                self.status.setText(f"Models for '{prof}' are ready.")
-                self._log(f"[gui] '{prof}' download finished ✓")
+                self.status.setText(f"Models for '{prof}' are ready — works offline now ✓")
+                self._log(f"[gui] '{prof}' download finished ✓ — conversion now works offline "
+                          f"(no network needed)")
                 self._set_running(False)
                 if self.after_download == "convert":
                     self.after_download = ""
-                    self._run_convert()
+                    self._run_convert(keep_log=True)
                     return
             else:
                 self.status.setText(f"Model download for '{prof}' failed (see log).")
@@ -770,6 +773,7 @@ def main(argv=None) -> int:
     auto_cancel_ms = 0
     auto_balance = False
     auto_answer = None
+    auto_download = None
     quit_on_done = False
     rest = []
     i = 0
@@ -787,6 +791,8 @@ def main(argv=None) -> int:
             auto_balance = True; i += 1
         elif a == "--auto-answer" and i + 1 < len(argv):
             auto_answer = argv[i + 1]; i += 2
+        elif a == "--auto-download" and i + 1 < len(argv):
+            auto_download = argv[i + 1]; i += 2
         elif a == "--quit-on-done":
             quit_on_done = True; i += 1
         elif a and not a.startswith("-") and Path(a).is_file():
@@ -809,6 +815,8 @@ def main(argv=None) -> int:
         w._set_pdf(Path(auto_file).expanduser())
     if auto_balance:
         w.balanced_cb.setChecked(True)
+    if auto_download:
+        QTimer.singleShot(300, lambda: w._download_profile(auto_download))
     if auto_cancel_ms:
         QTimer.singleShot(auto_cancel_ms, w._cancel)
     if auto_start:

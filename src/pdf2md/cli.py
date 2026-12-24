@@ -77,6 +77,22 @@ def render_pdf(path: Path, dpi: int, indices: list[int]):
         doc.close()
 
 
+def apply_network_policy(allow_download: bool) -> None:
+    """Default to silent, fully offline operation.
+
+    Must run before paddleocr / huggingface_hub are imported (they read these
+    environment variables on import). With cached models no network call is made
+    at all; the telemetry switches stay off even when downloading is allowed.
+    """
+    os.environ.setdefault("DO_NOT_TRACK", "1")
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    os.environ.setdefault("PADDLE_PDX_MODEL_SOURCE", "huggingface")
+    if allow_download:
+        return
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+
+
 def resolve_model_names(args) -> tuple[str, str, str]:
     """(layout, detection, recognition) model names for this CLI config."""
     code = find_lang(args.lang)  # accept code, English name or "Name (code)"
@@ -226,9 +242,8 @@ def main(argv=None) -> int:
 
     if args.offline and args.allow_download:
         pa.error("--offline and --allow-download are mutually exclusive")
-    if args.offline:
-        # skip PaddleX's connectivity check to the model hosters
-        os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+    # offline + telemetry-free by default; network only for explicit downloads
+    apply_network_policy(allow_download=args.download_only or args.allow_download)
 
     needed = required_for_args(args)
 
@@ -254,9 +269,11 @@ def main(argv=None) -> int:
             if args.events:
                 emit_event("error", msg=str(exc))
             return 1
-        print(f"[pdf2md] models ready ({time.time() - t_dl:.1f}s)", file=sys.stderr)
+        print(f"[pdf2md] models ready ({time.time() - t_dl:.1f}s) — conversion now works offline "
+              f"(no network needed)", file=sys.stderr)
         if args.events:
-            emit_event("downloaded", profile=args.profile, seconds=round(time.time() - t_dl, 1))
+            emit_event("downloaded", profile=args.profile, seconds=round(time.time() - t_dl, 1),
+                       offline_ready=True)
         return 0
 
     if args.input is None:

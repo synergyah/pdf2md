@@ -131,12 +131,14 @@ pdf2md-gui scanned.pdf     # window with a file preselected
   Yes, then continues the conversion. No keeps everything untouched.
 - **Balanced checkbox** — tables as Markdown (uses the pre-downloaded balanced
   models; triggers the same consent dialog if missing)
+- After a download: `Models for 'fast' are ready — works offline now ✓`
 - **Convert / Cancel**, progress bar (`Page 3/24 — 2.1 s`), live log
 - **Open .md** / **Open folder** when done
 
 Test hooks (no clicking): `pdf2md-gui --help` lists `--auto-file`,
 `--auto-start`, `--auto-balanced`, `--auto-answer yes|no`,
-`--auto-cancel-after MS`, `--screenshot out.png`, `--quit-on-done`.
+`--auto-download PROFILE`, `--auto-cancel-after MS`, `--screenshot out.png`,
+`--quit-on-done`.
 
 ## Profiles and model sizes
 
@@ -163,6 +165,12 @@ table.
 - Offline machine: copy the model folders from a machine that has them (or
   from a `--download-only` run in a temp `PADDLE_PDX_CACHE_HOME`), then run
   with `--offline` / just use the GUI.
+- Once a profile's models are downloaded, conversion needs no network at all:
+  the CLI sets `HF_HUB_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`,
+  `PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True` before importing PaddleOCR
+  (verified by converting inside an isolated network namespace, `unshare -rn`).
+  After `--download-only` the CLI prints
+  `models ready — conversion now works offline (no network needed)`.
 - Missing models are detected per profile, language and optional module
   (`table`, `formula`, `chart`, `seal`, `region`, `orient`, `unwarp`,
   `textline_orient`) — you download only the language's recognition model, e.g.
@@ -264,6 +272,12 @@ templates (assets/), scripts/install.sh, tests/, samples/, docs/
   is `English (en)`, searchable combo with 110 languages, Models panel
   recalculates per language (en 18 MB, zh 27 MB); GUI conversion with
   `rs_cyrillic` from config → correct Cyrillic output.
+- v0.4.1 offline hardening (2026-12-24): `apply_network_policy()` env switches
+  unit-tested (offline vs download mode); `unshare -rn` + cached `en` models →
+  conversion exit 0 (3.8 s); cached conversion with blackholed network → OK;
+  `--download-only --profile fast` prints the "conversion now works offline"
+  line; GUI after a Models-panel download shows `Models for 'fast' are ready —
+  works offline now ✓` (new `--auto-download fast` test hook).
 - GUI (`pdf2md-gui`) under Sway/Wayland: Models panel shows per-profile status
   and sizes; Convert with missing models → consent dialog; **No** downloads
   nothing (cache stays empty, no output); **Yes** runs `--download-only

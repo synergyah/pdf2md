@@ -206,6 +206,40 @@ class TestCli(unittest.TestCase):
         self.assertIn("2 language(s) shown", buf.getvalue())
 
 
+class TestNetworkPolicy(unittest.TestCase):
+    KEYS = ("HF_HUB_OFFLINE", "HF_HUB_DISABLE_TELEMETRY", "PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK",
+            "PADDLE_PDX_MODEL_SOURCE", "DO_NOT_TRACK")
+
+    def _clean(self):
+        for k in self.KEYS:
+            os.environ.pop(k, None)
+
+    def test_conversion_is_offline_and_silent(self):
+        from pdf2md.cli import apply_network_policy
+        self._clean()
+        try:
+            apply_network_policy(allow_download=False)
+            self.assertEqual(os.environ["HF_HUB_OFFLINE"], "1")
+            self.assertEqual(os.environ["HF_HUB_DISABLE_TELEMETRY"], "1")
+            self.assertEqual(os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"], "True")
+            self.assertEqual(os.environ["PADDLE_PDX_MODEL_SOURCE"], "huggingface")
+            self.assertEqual(os.environ["DO_NOT_TRACK"], "1")
+        finally:
+            self._clean()
+
+    def test_download_allows_network_but_no_telemetry(self):
+        from pdf2md.cli import apply_network_policy
+        self._clean()
+        try:
+            apply_network_policy(allow_download=True)
+            self.assertNotIn("HF_HUB_OFFLINE", os.environ)
+            self.assertEqual(os.environ["HF_HUB_DISABLE_TELEMETRY"], "1")
+            self.assertEqual(os.environ["PADDLE_PDX_MODEL_SOURCE"], "huggingface")
+            self.assertNotIn("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", os.environ)
+        finally:
+            self._clean()
+
+
 class TestEvents(unittest.TestCase):
     def test_emit_event_json(self):
         buf = io.StringIO()
