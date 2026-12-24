@@ -13,6 +13,13 @@ venv/
 samples/*_md/
 *_md/
 
+# Release artifacts (built, not committed)
+build/
+release/
+dist/
+*.AppImage
+*.whl
+
 # OS / editors
 .DS_Store
 .idea/

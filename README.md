@@ -28,10 +28,36 @@ keys, everything runs on your machine (CPU is fine; a GPU is optional).
 - Models live in `~/.paddlex/official_models` (override with PaddleX's
   `PADDLE_PDX_CACHE_HOME`); copy them in from another machine for offline use
 
+## Download (GitHub Releases)
+
+Each release ships:
+
+- **`pdf2md-<version>-x86_64.AppImage`** (~451 MB) — self-contained CLI + GUI:
+  CPython 3.13, PaddlePaddle, PaddleOCR, PaddleX, pypdfium2 and PySide6 are
+  bundled. Model weights are **not** bundled — pick them in the GUI Models
+  panel (or `--download-only`) once, after which the app is fully offline.
+- **`pdf2md-<version>-src.tar.gz`** — source snapshot of the tag (GitHub also
+  attaches its own Source code zip/tar.gz automatically).
+
+```bash
+chmod +x pdf2md-0.4.1-x86_64.AppImage
+./pdf2md-0.4.1-x86_64.AppImage                 # GUI
+./pdf2md-0.4.1-x86_64.AppImage --gui file.pdf  # GUI with arguments
+./pdf2md-0.4.1-x86_64.AppImage --help          # CLI (any argument -> CLI)
+./pdf2md-0.4.1-x86_64.AppImage --list-langs
+```
+
+- Linux x86_64, glibc ≥ 2.34. If FUSE is unavailable (`./…AppImage` fails to
+  mount), run it with `APPIMAGE_EXTRACT_AND_RUN=1`.
+- The AppImage uses the same model cache as a pip install
+  (`~/.paddlex/official_models`), so models downloaded once are shared.
+- First use: open the GUI → Models panel → **Download** `fast` (~18 MB) →
+  convert.
+
 ## Install
 
-Requirements: Linux with Python 3.10–3.13. `uv` is used to fetch Python 3.13
-if the system has none.
+Requirements: Linux with Python 3.10–3.13 (or use the AppImage above, which
+needs none). `uv` is used to fetch Python 3.13 if the system has none.
 
 ```bash
 git clone <your-repo-url> pdf2md && cd pdf2md
@@ -240,6 +266,7 @@ discourage commercial use. **Apache-2.0 is the best fit.**
 ```bash
 .venv/bin/python -m unittest discover -s tests -v    # unit tests (fast)
 python samples/make_samples.py                      # regenerate demo PDFs
+./scripts/build_appimage.sh                         # → release/pdf2md-<ver>-x86_64.AppImage
 ```
 
 Project layout:
@@ -249,7 +276,8 @@ src/pdf2md/
 ├── cli.py       # CLI: PDF → pages → PP-StructureV3 → Markdown (+ --events)
 ├── gui.py       # PySide6 window (spawns `python -m pdf2md` worker)
 ├── models.py    # profiles, language→model map, model cache helpers
-templates (assets/), scripts/install.sh, tests/, samples/, docs/
+assets/ (icon, desktop template), scripts/install.sh, scripts/build_appimage.sh,
+tests/, samples/, docs/
 ```
 
 ## Verified on this machine (2026-12-24)
@@ -272,6 +300,15 @@ templates (assets/), scripts/install.sh, tests/, samples/, docs/
   is `English (en)`, searchable combo with 110 languages, Models panel
   recalculates per language (en 18 MB, zh 27 MB); GUI conversion with
   `rs_cyrillic` from config → correct Cyrillic output.
+- AppImage v0.4.1 (built 2026-12-25, 451 MB, `scripts/build_appimage.sh`):
+  `--version`, `--help`, `--list-langs` OK; CLI conversion from a different cwd
+  with `env -i HOME=… PATH=/usr/bin:/bin` → 531 chars, 4.3 s;
+  `APPIMAGE_EXTRACT_AND_RUN=1 unshare -rn …AppImage demo_scan.pdf` (netns,
+  cached models) → exit 0, 3.6 s; GUI under Wayland from the AppImage
+  (`--gui … --auto-start`) → `Done ✓`, `.md` + `imgs/` written; fresh
+  `PADDLE_PDX_CACHE_HOME`: exit 3 with nothing downloaded, then
+  `--download-only --profile fast` → 18 MB, 23 s, and offline conversion in
+  netns works with that cache.
 - v0.4.1 offline hardening (2026-12-24): `apply_network_policy()` env switches
   unit-tested (offline vs download mode); `unshare -rn` + cached `en` models →
   conversion exit 0 (3.8 s); cached conversion with blackholed network → OK;
