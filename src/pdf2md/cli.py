@@ -11,12 +11,16 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 from . import __version__
-from .models import PROFILES, rec_model_for
+from .models import (
+    PROFILES, format_size, missing_models, model_cache_dir, models_present,
+    models_size_mb, rec_model_for, required_models,
+)
 
 def emit_event(kind: str, **data) -> None:
     """Machine-readable progress event on stderr (parsed by the GUI)."""
@@ -72,9 +76,8 @@ def render_pdf(path: Path, dpi: int, indices: list[int]):
         doc.close()
 
 
-def build_pipeline(args):
-    from paddleocr import PPStructureV3
-
+def resolve_model_names(args) -> tuple[str, str, str]:
+    """(layout, detection, recognition) model names for this CLI config."""
     rec = args.rec_model or rec_model_for(args.lang)
     if rec is None:
         raise SystemExit(
@@ -83,14 +86,30 @@ def build_pipeline(args):
         )
     det = args.det_model or PROFILES[args.profile]["det"]
     layout = args.layout_model or PROFILES[args.profile]["layout"]
+    return layout, det, rec
+
+
+def required_for_args(args) -> list[str]:
+    """All models this configuration will load (see models.required_models)."""
+    layout, det, rec = resolve_model_names(args)
+    return required_models(
+        args.profile, args.lang, layout=layout, det=det, rec=rec,
+        table=args.table, formula=args.formula, chart=args.chart,
+        seal=args.seal, region=args.region, orient=args.orient,
+        unwarp=args.unwarp, textline_orient=args.textline_orient,
+    )
+
+
+def build_pipeline(args):
+    from paddleocr import PPStructureV3
+
+    layout, det, rec = resolve_model_names(args)
 
     print(f"[pdf2md] layout={layout}  det={det}  rec={rec}", file=sys.stderr)
     print(f"[pdf2md] table={args.table} formula={args.formula} chart={args.chart} "
           f"seal={args.seal} region={args.region} orient={args.orient} "
           f"unwarp={args.unwarp} textline_orient={args.textline_orient} device={args.device} "
           f"mkldnn={args.mkldnn}",
-          file=sys.stderr)
-    print("[pdf2md] first run downloads the selected models into ~/.paddlex/official_models",
           file=sys.stderr)
 
     return PPStructureV3(
@@ -175,11 +194,36 @@ def main(argv=None) -> int:
     pa.add_argument("--events", action="store_true",
                     help="emit '@@EV {...}' progress events on stderr (used by the GUI)")
     pa.add_argument("--download-only", action="store_true",
-                    help="only download/initialise the selected profile's models, then exit")
+                    help="download/initialise the models needed by the selected profile, then exit")
+    pa.add_argument("--offline", action="store_true",
+                    help="never touch the network; fail if any required model is missing")
+    pa.add_argument("--allow-download", action="store_true",
+                    help="let PaddleX download missing models automatically during conversion "
+                         "(default: refuse and print the command to fetch them)")
     args = pa.parse_args(argv)
     resolve_bools(args)
+    if args.offline and args.allow_download:
+        pa.error("--offline and --allow-download are mutually exclusive")
+    if args.offline:
+        # skip PaddleX's connectivity check to the model hosters
+        os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+
+    needed = required_for_args(args)
 
     if args.download_only:
+        if args.offline:
+            pa.error("--download-only cannot be combined with --offline")
+        missing = missing_models(needed)
+        total_mb = models_size_mb(missing) if missing else models_size_mb(needed)
+        print(f"[pdf2md] profile={args.profile} lang={args.lang} needs {len(needed)} model(s) "
+              f"(~{format_size(models_size_mb(needed))}): {', '.join(needed)}", file=sys.stderr)
+        print(f"[pdf2md] already cached: {len(needed) - len(missing)}/{len(needed)}, "
+              f"to download: {len(missing)} (~{format_size(models_size_mb(missing))}) -> "
+              f"{model_cache_dir()}", file=sys.stderr)
+        if args.events:
+            emit_event("downloading", profile=args.profile, lang=args.lang,
+                       models=missing or needed, size_mb=total_mb,
+                       missing=len(missing), cache_dir=str(model_cache_dir()))
         t_dl = time.time()
         try:
             build_pipeline(args)
@@ -201,6 +245,29 @@ def main(argv=None) -> int:
         if args.events:
             emit_event("error", msg=msg)
         raise SystemExit(msg)
+
+    # ---- models must already be present unless --allow-download -----------
+    missing = missing_models(needed)
+    if missing and not args.allow_download:
+        mb = models_size_mb(missing)
+        print(f"[pdf2md] ERROR: {len(missing)} model(s) needed for profile "
+              f"{args.profile!r} (lang {args.lang!r}) are not downloaded "
+              f"(~{format_size(mb)} into {model_cache_dir()}):", file=sys.stderr)
+        for m in missing:
+            print(f"[pdf2md]   - {m} (~{format_size(models_size_mb([m]))})", file=sys.stderr)
+        hint = f"pdf2md --download-only --profile {args.profile} --lang {args.lang}"
+        print(f"[pdf2md] nothing was downloaded (no silent downloads). Fetch them explicitly "
+              f"with:\n[pdf2md]   {hint}\n"
+              f"[pdf2md] or re-run with --allow-download to let PaddleX download them now.",
+              file=sys.stderr)
+        if args.events:
+            emit_event("missing_models", models=missing, size_mb=mb,
+                       profile=args.profile, lang=args.lang, offline=args.offline,
+                       hint=hint)
+        return 3
+    if missing:
+        print(f"[pdf2md] --allow-download: downloading {len(missing)} missing model(s) "
+              f"(~{format_size(models_size_mb(missing))}): {', '.join(missing)}", file=sys.stderr)
 
     out_dir = args.out.expanduser() if args.out else src.parent / f"{src.stem}_md"
     out_dir.mkdir(parents=True, exist_ok=True)

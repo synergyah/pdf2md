@@ -75,16 +75,18 @@ PROFILES = {
     },
 }
 
-# Models required by the "balanced" profile (layout + table stack).
-BALANCED_MODELS = [
-    "PP-DocLayout-M",
+# Models pulled in by table recognition (table_recognition_v2 sub-pipeline).
+TABLE_MODELS = [
     "PP-LCNet_x1_0_table_cls",
     "SLANeXt_wired",
     "SLANet_plus",
     "RT-DETR-L_wired_table_cell_det",
     "RT-DETR-L_wireless_table_cell_det",
+    "PP-LCNet_x1_0_doc_ori",   # table orientation classification
 ]
-BALANCED_SIZE_MB = 650
+# Models required by the "balanced" profile (layout M + table stack).
+BALANCED_MODELS = ["PP-DocLayout-M", *TABLE_MODELS]
+BALANCED_SIZE_MB = 680
 
 # Approximate download size per model in MB (measured on HuggingFace).
 MODEL_SIZES_MB = {
@@ -119,16 +121,75 @@ MODEL_SIZES_MB = {
 
 
 def model_cache_dir() -> Path:
-    """Directory where PaddleX stores downloaded official models."""
-    override = os.environ.get("PDF2MD_MODEL_DIR")
-    if override:
-        return Path(override)
-    return Path.home() / ".paddlex" / "official_models"
+    """Directory where PaddleX stores downloaded official models.
+
+    Honours PaddleX's own PADDLE_PDX_CACHE_HOME (models live in
+    <cache_home>/official_models); defaults to ~/.paddlex/official_models.
+    """
+    cache_home = os.environ.get("PADDLE_PDX_CACHE_HOME")
+    root = Path(cache_home) if cache_home else Path.home() / ".paddlex"
+    return root / "official_models"
 
 
 def rec_model_for(lang: str) -> str | None:
     """Text recognition model name for a PaddleOCR language code."""
     return REC_MOBILE.get(lang)
+
+
+def required_models(
+    profile: str = "fast",
+    lang: str = "rs_latin",
+    *,
+    layout: str | None = None,
+    det: str | None = None,
+    rec: str | None = None,
+    table: bool = False,
+    formula: bool = False,
+    chart: bool = False,
+    seal: bool = False,
+    region: bool = False,
+    orient: bool = False,
+    unwarp: bool = False,
+    textline_orient: bool = False,
+) -> list[str]:
+    """Every model that PP-StructureV3 will load for this configuration.
+
+    Used to decide whether a download is needed (nothing is downloaded
+    silently) and to show sizes in the GUI's Models panel.
+    """
+    prof = PROFILES[profile]
+    names: list[str] = [layout or prof["layout"], det or prof["det"], rec or rec_model_for(lang)]
+    if table:
+        names += TABLE_MODELS
+    if formula:
+        names.append("PP-FormulaNet_plus-L")
+    if chart:
+        names.append("PP-Chart2Table")
+    if seal:
+        names.append("PP-OCRv4_server_seal_det")
+    if region:
+        names.append("PP-DocBlockLayout")
+    if orient:
+        names.append("PP-LCNet_x1_0_doc_ori")
+    if unwarp:
+        names.append("UVDoc")
+    if textline_orient:
+        names.append("PP-LCNet_x1_0_textline_ori")
+    out: list[str] = []
+    for n in names:
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
+def profile_models(profile: str = "fast", lang: str = "rs_latin") -> list[str]:
+    """Models needed by a profile with its default module switches."""
+    prof = PROFILES[profile]
+    return required_models(
+        profile, lang,
+        table=prof["table"], formula=prof["formula"], chart=prof["chart"],
+        seal=prof["seal"], region=prof["region"], orient=prof["orient"],
+    )
 
 
 def models_present(names: list[str]) -> bool:
@@ -144,3 +205,20 @@ def models_present(names: list[str]) -> bool:
         except OSError:
             return False
     return True
+
+
+def missing_models(names: list[str]) -> list[str]:
+    """Subset of `names` that is not in the local model cache."""
+    return [n for n in names if not models_present([n])]
+
+
+def models_size_mb(names: list[str]) -> float:
+    """Approximate total download size in MB (0 for unknown names)."""
+    return round(sum(MODEL_SIZES_MB.get(n, 0.0) for n in names), 1)
+
+
+def format_size(mb: float) -> str:
+    """'18 MB' / '680 MB' / '1.9 GB'."""
+    if mb >= 1000:
+        return f"{mb / 1000:.1f} GB"
+    return f"{mb:.0f} MB"

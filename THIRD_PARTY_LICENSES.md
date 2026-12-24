@@ -2,8 +2,10 @@
 
 `pdf2md` is licensed under the **Apache License 2.0** (see `LICENSE`).
 It depends on the following third-party software and model weights. None of
-them are vendored into this repository; they are installed from PyPI or
-downloaded from Hugging Face when the app first runs.
+them are vendored into this repository; the packages are installed from PyPI
+and the model weights are downloaded from Hugging Face **only after the user
+explicitly asks for them** (Models panel / `pdf2md --download-only` or
+`--allow-download`). The app never downloads models silently.
 
 ## Python packages (installed via pip, not bundled)
 
@@ -50,6 +52,8 @@ listed below reports `license: apache-2.0`):
 source or binary form, including inside a larger application, provided you
 keep the copyright/license notices and state changes. Attribution: include
 `LICENSE`, this file and a `NOTICE` mentioning PaddlePaddle/PaddleOCR/PaddleX.
-This project does not bundle them to keep the repository small; they are
-fetched from Hugging Face on first use. (If you ever ship an offline
-installer, copy `~/.paddlex/official_models/*` and keep the same notices.)
+This project deliberately does not bundle them: the repository stays free of
+third-party binary blobs and users choose (and see the size/source/license
+before) what gets downloaded. If you ever ship an offline installer or a
+release asset with the weights, copy `~/.paddlex/official_models/*` and keep
+the same notices.

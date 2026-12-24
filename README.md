@@ -13,15 +13,18 @@ keys, everything runs on your machine (CPU is fine; a GPU is optional).
 - Scanned / image-only PDFs → one **Markdown** file plus extracted images
 - Layout-aware: headings, paragraphs, tables, figures, headers/footers removed
 - **Fast** by default (≈18 MB of models); **Balanced** adds table recognition
-  (≈650 MB, one-time download); **Full** adds server-grade models, formulas,
-  stamps, orientation and region detection
+  (≈680 MB, one-time download); **Full** adds server-grade models, formulas,
+  stamps, orientation and region detection (≈1.9 GB)
+- **No silent downloads**: the GUI has a Models panel where you pick what to
+  fetch (with sizes, source and license shown); the CLI refuses to convert
+  until the needed models are present and prints the exact command to get them
 - Languages: Serbian (Latin & Cyrillic), English, Croatian, Slovenian, German,
   French, Russian, Chinese and every other PaddleOCR language code
 - Page selection (`--pages 1-3,7`), DPI control, per-page Markdown/JSON output
 - GUI with drag & drop, live progress, cancel, "Open .md" — conversion runs in
   a child process, so a crash can never take the window down
-- Models are downloaded on demand into `~/.paddlex/official_models` and then
-  reused offline
+- Models live in `~/.paddlex/official_models` (override with PaddleX's
+  `PADDLE_PDX_CACHE_HOME`); copy them in from another machine for offline use
 
 ## Install
 
@@ -44,20 +47,32 @@ uv pip install --python .venv/bin/python -e ".[gui]"   # or just "." for CLI onl
 .venv/bin/pdf2md --help
 ```
 
-First run downloads the models for the chosen profile (~18 MB for `fast`).
-Model cache: `~/.paddlex/official_models`.
+Models are not bundled and nothing is downloaded until you ask for it:
+
+```bash
+pdf2md --download-only --profile fast   # ~18 MB, required for the default profile
+```
+
+Model cache: `~/.paddlex/official_models` (or `$PADDLE_PDX_CACHE_HOME/official_models`).
 
 ## Usage
 
 ### CLI
 
 ```bash
+pdf2md --download-only --profile fast       # fetch the default models (~18 MB) once
 pdf2md scanned.pdf                          # → scanned_md/scanned.md + imgs/
 pdf2md scanned.pdf -o out --dpi 300         # higher resolution for small print
 pdf2md scanned.pdf --pages 1-3,7 --json     # page subset, per-page JSON
-pdf2md scanned.pdf --lang en --profile balanced
-pdf2md --download-only --profile balanced   # pre-fetch models without converting
+pdf2md scanned.pdf --lang en
+pdf2md --download-only --profile balanced --lang en   # fetch models for another profile/lang
+pdf2md scanned.pdf --offline                # never touch the network (fail if models missing)
 ```
+
+If a required model is missing the CLI exits with code 3, lists the models and
+their sizes and prints the `--download-only` command to fetch them; pass
+`--allow-download` if you want the old behaviour (PaddleX downloads during the
+run).
 
 | Option | Description |
 |---|---|
@@ -72,7 +87,9 @@ pdf2md --download-only --profile balanced   # pre-fetch models without convertin
 | `--mkldnn/--no-mkldnn`, `--cpu-threads N` | CPU tuning |
 | `--page-md`, `--json`, `--page-markers` | extra outputs / page separators |
 | `--events` | machine-readable `@@EV {...}` lines on stderr (used by the GUI) |
-| `--download-only` | only download/initialise models, then exit |
+| `--download-only` | download/initialise the models needed by the selected profile + lang, then exit |
+| `--offline` | never touch the network; fail (exit 3) if a required model is missing |
+| `--allow-download` | let PaddleX fetch missing models automatically during conversion |
 | `--quiet`, `--version`, `-h/--help` | |
 
 Output layout:
@@ -95,9 +112,17 @@ pdf2md-gui scanned.pdf     # window with a file preselected
 - **Drop zone**: drag a PDF in (native Wayland drag & drop) or click to pick
   one; shows name, page count and size, plus the output path
 - **Language / Resolution / Pages** — persisted in `~/.config/pdf2md/gui.json`
-- **Balanced checkbox** — tables as Markdown. If the models are not cached, a
-  dialog asks before downloading ~650 MB (Apache-2.0, HuggingFace); after the
-  download the conversion starts automatically. Declining keeps the fast profile.
+- **Models panel** — one row per profile (`fast 3 models · 18 MB`,
+  `balanced 9 models · 684 MB`, `full 12 models · 1.9 GB`) with
+  `✓ downloaded` / `not downloaded` / `partial (n/m)` and a **Download** button
+  per row; shows the model folder and an **Open folder** button (drop model
+  folders there to use them offline). Nothing is downloaded automatically.
+- On **Convert** (or when ticking Balanced) the app checks the needed models:
+  if any are missing it asks once — listing the models, size, source
+  (HuggingFace PaddlePaddle/*) and license (Apache-2.0) — downloads only on
+  Yes, then continues the conversion. No keeps everything untouched.
+- **Balanced checkbox** — tables as Markdown (uses the pre-downloaded balanced
+  models; triggers the same consent dialog if missing)
 - **Convert / Cancel**, progress bar (`Page 3/24 — 2.1 s`), live log
 - **Open .md** / **Open folder** when done
 
@@ -110,7 +135,7 @@ Test hooks (no clicking): `pdf2md-gui --help` lists `--auto-file`,
 | Profile | What it adds | Models downloaded | Speed / page\* |
 |---|---|---|---|
 | `fast` (default) | `PP-DocLayout-S`, mobile OCR, no tables | ~18 MB | 2–4 s |
-| `balanced` | `PP-DocLayout-M` + table recognition | ~670 MB | 5–10 s |
+| `balanced` | `PP-DocLayout-M` + table recognition | ~684 MB | 5–10 s |
 | `full` | `PP-DocLayout_plus-L`, server OCR, tables, formulas, seals, orientation, region detection | ~1.9 GB | 20–60 s |
 | `full --chart` | chart parsing (`PP-Chart2Table`) | +1.4 GB | slower |
 
@@ -119,6 +144,21 @@ Test hooks (no clicking): `pdf2md-gui --help` lists `--auto-file`,
 Without table recognition, a table is exported as an image
 (`imgs/img_in_table_box_….jpg`); with `balanced` it becomes a real Markdown
 table.
+
+## Models & offline use
+
+- The repository ships **no model weights**. The GUI shows what each profile
+  needs and downloads only what you click; the CLI requires `--download-only`
+  (or explicit `--allow-download`) before converting.
+- Cache location: `~/.paddlex/official_models` (or
+  `$PADDLE_PDX_CACHE_HOME/official_models`). The GUI shows the effective path.
+- Offline machine: copy the model folders from a machine that has them (or
+  from a `--download-only` run in a temp `PADDLE_PDX_CACHE_HOME`), then run
+  with `--offline` / just use the GUI.
+- Missing models are detected per profile, language and optional module
+  (`table`, `formula`, `chart`, `seal`, `region`, `orient`, `unwarp`,
+  `textline_orient`) — you download only the language's recognition model, e.g.
+  `en_PP-OCRv5_mobile_rec` for `--lang en` instead of the Latin one.
 
 ## Languages
 
@@ -185,9 +225,16 @@ templates (assets/), scripts/install.sh, tests/, samples/, docs/
   Review Cyrillic output manually.
 - `--pages`, `--json`, `--page-md`, `--page-markers`, image extraction and
   concatenation across pages — verified.
-- GUI (`pdf2md-gui`) under Sway/Wayland: fast conversion from the GUI, status
-  `Done ✓`, progress 100%, Open buttons enabled, balanced prompt answered No
-  keeps fast, download started then cancelled cleans up.
+- GUI (`pdf2md-gui`) under Sway/Wayland: Models panel shows per-profile status
+  and sizes; Convert with missing models → consent dialog; **No** downloads
+  nothing (cache stays empty, no output); **Yes** runs `--download-only
+  --profile fast` (~18 MB) and then converts (status `Done ✓`, progress 100%,
+  Open buttons enabled); balanced tick + No leaves the checkbox unchecked.
+- CLI without silent downloads: empty `PADDLE_PDX_CACHE_HOME` → exit 3 with the
+  model list, sizes and the exact `--download-only` command, cache untouched;
+  `--download-only --profile fast` → 3 models, 18 MB, 17 s;
+  `--offline` with models present converts fine; deleting one model and running
+  `--allow-download` fetches only that model (8 MB) and converts.
 - `paddlepaddle==3.3.x` crashes with oneDNN on Haswell CPUs
   (`ConvertPirAttribute2RuntimeAttribute not support … pir::DoubleAttribute`)
   → pinned to 3.2.2, where Mkldnn works and is ~2× faster.

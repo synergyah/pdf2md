@@ -1,3 +1,3 @@
 """pdf2md — convert scanned PDFs to Markdown with PaddleOCR PP-StructureV3."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

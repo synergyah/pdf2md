@@ -22,7 +22,10 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__
-from .models import BALANCED_MODELS, BALANCED_SIZE_MB, model_cache_dir, models_present
+from .models import (
+    BALANCED_MODELS, BALANCED_SIZE_MB, format_size, missing_models, model_cache_dir,
+    models_present, models_size_mb, profile_models,
+)
 
 CONFIG_FILE = Path.home() / ".config" / "pdf2md" / "gui.json"
 SUPPORTED_SUFFIX = {".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
@@ -132,7 +135,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"pdf2md {__version__} — Scanned PDF to Markdown")
-        self.resize(680, 560)
+        self.resize(740, 760)
         self.setObjectName("main")
         self.setStyleSheet(
             "QPushButton#primary { font-weight: bold; padding: 8px 22px; }"
@@ -141,6 +144,8 @@ class MainWindow(QMainWindow):
         self.pdf: Path | None = None
         self.proc: QProcess | None = None
         self.proc_mode: str = ""        # "convert" | "download"
+        self.download_profile: str = ""
+        self.models_rows: dict[str, tuple[QLabel, QLabel, QPushButton]] = {}
         self.cancelled = False
         self.after_download: str = ""    # "" | "convert"
         self.md_path: Path | None = None
@@ -218,6 +223,43 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.balanced_cb, 2, 0, 1, 4)
         v.addWidget(box)
 
+        # models panel — nothing is downloaded without an explicit click / consent
+        mbox = QGroupBox("Models")
+        mgrid = QGridLayout(mbox)
+        mgrid.setHorizontalSpacing(10)
+        mgrid.setVerticalSpacing(6)
+        hint = QLabel("Nothing is downloaded automatically. Models come from "
+                      "HuggingFace (PaddlePaddle/*, Apache-2.0).")
+        hint.setEnabled(False)
+        mgrid.addWidget(hint, 0, 0, 1, 4)
+        for row, prof in enumerate(("fast", "balanced", "full"), start=1):
+            name = QLabel(prof)
+            nf = name.font()
+            nf.setBold(True)
+            name.setFont(nf)
+            info = QLabel("")
+            status = QLabel("")
+            btn = QPushButton("Download")
+            btn.clicked.connect(lambda _checked=False, p=prof: self._download_profile(p))
+            mgrid.addWidget(name, row, 0)
+            mgrid.addWidget(info, row, 1)
+            mgrid.addWidget(status, row, 2)
+            mgrid.addWidget(btn, row, 3)
+            self.models_rows[prof] = (info, status, btn)
+        mgrid.setColumnStretch(1, 1)
+        folder_row = QHBoxLayout()
+        self.models_dir_label = QLabel(f"Folder: {model_cache_dir()}")
+        self.models_dir_label.setEnabled(False)
+        self.models_dir_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        btn_models_dir = QPushButton("Open folder")
+        btn_models_dir.setToolTip("Copy model folders here to use them offline (or set PADDLE_PDX_CACHE_HOME)")
+        btn_models_dir.clicked.connect(self._open_models_dir)
+        folder_row.addWidget(self.models_dir_label)
+        folder_row.addStretch(1)
+        folder_row.addWidget(btn_models_dir)
+        mgrid.addLayout(folder_row, 4, 0, 1, 4)
+        v.addWidget(mbox)
+
         # buttons
         row = QHBoxLayout()
         self.btn_convert = QPushButton("Convert")
@@ -249,9 +291,11 @@ class MainWindow(QMainWindow):
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(800)
-        self.log.setFixedHeight(140)
+        self.log.setFixedHeight(130)
         self.log.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         v.addWidget(self.log)
+
+        self.lang_combo.currentIndexChanged.connect(lambda _i: self._refresh_models())
 
     # ---------------- config ----------------
     def _load_config(self):
@@ -340,45 +384,91 @@ class MainWindow(QMainWindow):
         self.out_label.setText(f"Output: {out / (path.stem + '.md')}")
         self.status.setText("Ready. Click Convert.")
 
-    # ---------------- balanced / model download ----------------
-    def _balanced_toggled(self, checked: bool):
-        if not checked:
-            return
-        if models_present(BALANCED_MODELS):
-            self._log(f"[gui] Balanced models already cached in {model_cache_dir()}.")
-            return
-        self._ask_download()
+    # ---------------- models panel / explicit downloads ----------------
+    def _current_lang(self) -> str:
+        return self.lang_combo.currentData()
 
-    def _ask_download(self) -> bool:
-        """Ask about downloading balanced models; True if the download started."""
+    def _refresh_models(self):
+        """Update the Models panel (status + Download buttons) for the current language."""
+        if not self.models_rows:
+            return
+        lang = self._current_lang()
+        busy = self._busy()
+        for prof, (info, status, btn) in self.models_rows.items():
+            names = profile_models(prof, lang)
+            missing = missing_models(names)
+            info.setText(f"{len(names)} models · {format_size(models_size_mb(names))}")
+            if not missing:
+                status.setText("✓ downloaded")
+                btn.setText("Downloaded")
+                btn.setEnabled(False)
+            else:
+                status.setText("not downloaded" if len(missing) == len(names)
+                               else f"partial ({len(names) - len(missing)}/{len(names)})")
+                btn.setText(f"Download {format_size(models_size_mb(missing))}")
+                btn.setEnabled(not busy)
+        try:
+            self.models_dir_label.setText(f"Folder: {model_cache_dir()}")
+        except Exception:
+            pass
+
+    def _confirm_download(self, profile: str, missing: list[str]) -> bool:
+        """Consent dialog before downloading models; True if the user agreed."""
+        size = format_size(models_size_mb(missing))
+        shown = missing if len(missing) <= 6 else missing[:6] + [f"… (+{len(missing) - 6} more)"]
+        bullets = "\n".join(f"  - {m}" for m in shown)
         r = QMessageBox.question(
             self,
             "Download models",
-            f"The Balanced profile (tables in Markdown) needs about {BALANCED_SIZE_MB} MB "
-            "of models on first use:\n\n"
-            "  PP-DocLayout-M · PP-LCNet_x1_0_table_cls · SLANeXt_wired · SLANet_plus ·\n"
-            "  RT-DETR-L_wired/wireless_table_cell_det\n\n"
+            f"The '{profile}' profile needs {size} of models that are not downloaded yet:\n\n"
+            f"{bullets}\n\n"
             "Source: HuggingFace (PaddlePaddle/*), license Apache-2.0.\n"
+            f"They will be stored in {model_cache_dir()}.\n\n"
             "Download now?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
-        if r != QMessageBox.StandardButton.Yes:
+        return r == QMessageBox.StandardButton.Yes
+
+    def _download_profile(self, profile: str):
+        """Download button in the Models panel."""
+        if self._busy():
+            return
+        missing = missing_models(profile_models(profile, self._current_lang()))
+        if not missing:
+            self.status.setText(f"'{profile}' models are already downloaded.")
+            self._refresh_models()
+            return
+        if profile == "full" and not self._confirm_download(profile, missing):
+            return
+        self.after_download = ""
+        self._start_download(profile)
+
+    def _start_download(self, profile: str):
+        self.download_profile = profile
+        missing = missing_models(profile_models(profile, self._current_lang()))
+        size = format_size(models_size_mb(missing)) if missing else "0 MB"
+        args = _cli_command(
+            "--download-only", "--profile", profile,
+            "--lang", self._current_lang(), "--events",
+        )
+        self._log(f"[gui] Downloading models for profile '{profile}' (~{size})…")
+        self._launch(args, mode="download")
+
+    def _balanced_toggled(self, checked: bool):
+        if not checked:
+            return
+        missing = missing_models(profile_models("balanced", self._current_lang()))
+        if not missing:
+            self._log(f"[gui] Balanced models already cached in {model_cache_dir()}.")
+            return
+        if not self._confirm_download("balanced", missing):
             self.balanced_cb.blockSignals(True)
             self.balanced_cb.setChecked(False)
             self.balanced_cb.blockSignals(False)
-            return False
+            return
         self.after_download = ""
-        self._start_download()
-        return True
-
-    def _start_download(self):
-        args = _cli_command(
-            "--download-only", "--profile", "balanced",
-            "--lang", self.lang_combo.currentData(), "--events",
-        )
-        self._log(f"[gui] Downloading balanced models (~{BALANCED_SIZE_MB} MB)…")
-        self._launch(args, mode="download")
+        self._start_download("balanced")
 
     # ---------------- convert ----------------
     def _start_convert(self):
@@ -387,10 +477,15 @@ class MainWindow(QMainWindow):
         if not self.pdf:
             self.status.setText("Choose a PDF first.")
             return
-        if self.balanced_cb.isChecked() and not models_present(BALANCED_MODELS):
-            if not self._ask_download():
+        profile = "balanced" if self.balanced_cb.isChecked() else "fast"
+        missing = missing_models(profile_models(profile, self._current_lang()))
+        if missing:
+            if not self._confirm_download(profile, missing):
+                self.status.setText("Cancelled — models not downloaded.")
+                self._log("[gui] No models downloaded (declined).")
                 return
             self.after_download = "convert"
+            self._start_download(profile)
             return
         self._run_convert()
 
@@ -436,7 +531,7 @@ class MainWindow(QMainWindow):
         self._set_running(True)
         self.progress.setRange(0, 0)  # indeterminate while starting / downloading
         if mode == "download":
-            self.status.setText("Downloading models… (may take a few minutes)")
+            self.status.setText(f"Downloading '{self.download_profile}' models… (may take a few minutes)")
         else:
             self.status.setText("Loading models…")
         proc.start()
@@ -466,6 +561,7 @@ class MainWindow(QMainWindow):
             self.drop.set_idle()
             self.btn_open_md.setEnabled(bool(self.md_path and self.md_path.exists()))
             self.btn_open_dir.setEnabled(bool(self.out_dir and self.out_dir.exists()))
+        self._refresh_models()
 
     # ---------------- process output ----------------
     def _on_stderr(self):
@@ -523,6 +619,15 @@ class MainWindow(QMainWindow):
                 f"{ev.get('images')} images, {ev.get('sec')} s → {self.md_path.name}"
             )
             self._log(f"[gui] Markdown: {self.md_path}")
+        elif t == "downloading":
+            models = ev.get("models") or []
+            self._log(f"[gui] Fetching {len(models)} model(s) (~{ev.get('size_mb', 0)} MB): "
+                      f"{', '.join(models)}")
+        elif t == "missing_models":
+            models = ev.get("models") or []
+            self.status.setText(f"Models not downloaded: {', '.join(models)}")
+            self._log(f"[gui] Missing models: {', '.join(models)} — "
+                      f"use the Models panel to download them.")
         elif t == "downloaded":
             self._log(f"[gui] Models ready ({ev.get('seconds')} s).")
         elif t == "error":
@@ -547,22 +652,19 @@ class MainWindow(QMainWindow):
         if mode == "download":
             self.progress.setRange(0, 100)
             self.progress.setValue(0)
-            if ok and models_present(BALANCED_MODELS):
-                self.balanced_cb.blockSignals(True)
-                self.balanced_cb.setChecked(True)
-                self.balanced_cb.blockSignals(False)
-                self.status.setText("Balanced models are ready.")
-                self._log("[gui] Download finished ✓")
+            prof = self.download_profile or "fast"
+            ready = ok and models_present(profile_models(prof, self._current_lang()))
+            if ready:
+                self.status.setText(f"Models for '{prof}' are ready.")
+                self._log(f"[gui] '{prof}' download finished ✓")
                 self._set_running(False)
                 if self.after_download == "convert":
                     self.after_download = ""
                     self._run_convert()
                     return
             else:
-                self.balanced_cb.blockSignals(True)
-                self.balanced_cb.setChecked(False)
-                self.balanced_cb.blockSignals(False)
-                self.status.setText("Model download failed (see log).")
+                self.status.setText(f"Model download for '{prof}' failed (see log).")
+                self._log(f"[gui] '{prof}' download failed — nothing was activated.")
                 self._set_running(False)
             self._maybe_quit()
             return
@@ -600,6 +702,14 @@ class MainWindow(QMainWindow):
     def _open_dir(self):
         if self.out_dir and self.out_dir.exists():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.out_dir)))
+
+    def _open_models_dir(self):
+        d = model_cache_dir()
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
 
     def _schedule_screenshot(self, path: str):
         self._screenshot_path = path
