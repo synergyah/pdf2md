@@ -11,32 +11,159 @@ import os
 from pathlib import Path
 
 # --------------------------------------------------------------------------
-# Language -> text recognition model (PP-OCRv5 unless noted).
-# Mirrors paddleocr._pipelines.pp_structurev3._get_ocr_model_names but keeps
-# the small "mobile" rec model for every language (faster on CPU).
+# Languages. Covers every PaddleOCR language code (~112) with the 13 PP-OCRv5/
+# v3 mobile recognition models (8-17 MB each; only the selected one is
+# downloaded). Mapping follows paddleocr._pipelines.ocr._get_ocr_model_names
+# where a PP-OCRv5 model exists, with two deliberate choices:
+#   * "rs_cyrillic" and other Cyrillic codes use cyrillic_PP-OCRv5_mobile_rec
+#     (verified better than eslav on Serbian Cyrillic: љ њ ћ ђ џ are recognised)
+#   * "ang" is mapped to the Devanagari model exactly like upstream PaddleOCR
 # --------------------------------------------------------------------------
-LATIN_LANGS = {
-    "af", "az", "bs", "cs", "cy", "da", "de", "es", "et", "fr", "ga", "hr",
-    "hu", "id", "is", "it", "ku", "la", "lt", "lv", "mi", "ms", "mt", "nl",
-    "no", "oc", "pi", "pl", "pt", "ro", "rs_latin", "sk", "sl", "sq", "sv",
-    "sw", "tl", "tr", "uz", "vi", "french", "german",
-}
-ESLAV_LANGS = {"ru", "be", "uk"}
-CYRILLIC_LANGS = {
-    "rs_cyrillic", "bg", "mn", "abq", "ady", "kbd", "ava", "dar", "inh",
-    "che", "lbe", "lez", "tab",
-}
+DEFAULT_LANG = "en"
 
-REC_MOBILE = {
-    **{lang: "latin_PP-OCRv5_mobile_rec" for lang in LATIN_LANGS},
-    **{lang: "eslav_PP-OCRv5_mobile_rec" for lang in ESLAV_LANGS},
-    **{lang: "eslav_PP-OCRv5_mobile_rec" for lang in CYRILLIC_LANGS},
-    "en": "en_PP-OCRv5_mobile_rec",
-    "ch": "PP-OCRv5_mobile_rec",
-    "chinese_cht": "chinese_cht_PP-OCRv3_mobile_rec",
-    "japan": "japan_PP-OCRv3_mobile_rec",
-    "korean": "korean_PP-OCRv3_mobile_rec",
+_LATIN = [
+    ("af", "Afrikaans"), ("az", "Azerbaijani"), ("bs", "Bosnian"), ("ca", "Catalan"),
+    ("cs", "Czech"), ("cy", "Welsh"), ("da", "Danish"), ("de", "German"),
+    ("es", "Spanish"), ("et", "Estonian"), ("eu", "Basque"), ("fi", "Finnish"),
+    ("fr", "French"), ("ga", "Irish"), ("gl", "Galician"), ("hr", "Croatian"),
+    ("hu", "Hungarian"), ("id", "Indonesian"), ("is", "Icelandic"), ("it", "Italian"),
+    ("ku", "Kurdish"), ("la", "Latin"), ("lb", "Luxembourgish"), ("lt", "Lithuanian"),
+    ("lv", "Latvian"), ("mi", "Maori"), ("ms", "Malay"), ("mt", "Maltese"),
+    ("nl", "Dutch"), ("no", "Norwegian"), ("oc", "Occitan"), ("pi", "Pali"),
+    ("pl", "Polish"), ("pt", "Portuguese"), ("qu", "Quechua"), ("rm", "Romansh"),
+    ("ro", "Romanian"), ("rs_latin", "Serbian (Latin)"), ("sk", "Slovak"),
+    ("sl", "Slovenian"), ("sq", "Albanian"), ("sv", "Swedish"), ("sw", "Swahili"),
+    ("tl", "Tagalog"), ("tr", "Turkish"), ("uz", "Uzbek"), ("vi", "Vietnamese"),
+]
+
+_CYRILLIC_ESLAV = [("ru", "Russian"), ("be", "Belarusian"), ("uk", "Ukrainian")]
+
+_CYRILLIC = [
+    ("rs_cyrillic", "Serbian (Cyrillic)"), ("bg", "Bulgarian"), ("mn", "Mongolian"),
+    ("mk", "Macedonian"), ("kk", "Kazakh"), ("ky", "Kyrgyz"), ("tg", "Tajik"),
+    ("tt", "Tatar"), ("ba", "Bashkir"), ("cv", "Chuvash"), ("abq", "Abaza"),
+    ("ady", "Adyghe"), ("ava", "Avaric"), ("che", "Chechen"), ("dar", "Dargwa"),
+    ("inh", "Ingush"), ("kbd", "Kabardian"), ("lbe", "Lak"), ("lez", "Lezghian"),
+    ("mhr", "Meadow Mari"), ("mo", "Moldovan (Cyrillic)"), ("os", "Ossetian"),
+    ("sah", "Yakut"), ("tab", "Tabassaran"), ("tyv", "Tuvan"), ("udm", "Udmurt"),
+    ("xal", "Kalmyk"), ("bua", "Buryat"), ("kaa", "Karakalpak"), ("kv", "Komi"),
+]
+
+_ARABIC = [
+    ("ar", "Arabic"), ("fa", "Persian"), ("ur", "Urdu"), ("ug", "Uyghur"),
+    ("ps", "Pashto"), ("sd", "Sindhi"), ("bal", "Balochi"),
+]
+
+_DEVANAGARI = [
+    ("hi", "Hindi"), ("mr", "Marathi"), ("ne", "Nepali"), ("sa", "Sanskrit"),
+    ("bh", "Bihari"), ("mai", "Maithili"), ("bho", "Bhojpuri"), ("mah", "Magahi"),
+    ("sck", "Sadri"), ("new", "Newari"), ("gom", "Konkani"), ("bgc", "Haryanvi"),
+    ("ang", "Old English"),
+]
+
+_OTHER = [
+    ("el", "Greek"), ("th", "Thai"), ("te", "Telugu"), ("ta", "Tamil"),
+    ("ka", "Georgian"),
+]
+
+_MAIN = [
+    ("en", "English", "en_PP-OCRv5_mobile_rec"),
+    ("ch", "Chinese (Simplified)", "PP-OCRv5_mobile_rec"),
+    ("chinese_cht", "Chinese (Traditional)", "PP-OCRv5_mobile_rec"),
+    ("japan", "Japanese", "PP-OCRv5_mobile_rec"),
+    ("korean", "Korean", "korean_PP-OCRv5_mobile_rec"),
+]
+
+# (group label, [(code, English name, rec model name), ...]) — used by the GUI
+LANG_GROUPS: list[tuple[str, list[tuple[str, str, str]]]] = [
+    ("Main languages", _MAIN),
+    ("Latin script", [(c, n, "latin_PP-OCRv5_mobile_rec") for c, n in _LATIN]),
+    ("Cyrillic script (East Slavic)",
+     [(c, n, "eslav_PP-OCRv5_mobile_rec") for c, n in _CYRILLIC_ESLAV]),
+    ("Cyrillic script",
+     [(c, n, "cyrillic_PP-OCRv5_mobile_rec") for c, n in _CYRILLIC]),
+    ("Arabic script", [(c, n, "arabic_PP-OCRv5_mobile_rec") for c, n in _ARABIC]),
+    ("Devanagari script",
+     [(c, n, "devanagari_PP-OCRv5_mobile_rec") for c, n in _DEVANAGARI]),
+    ("Other scripts", [
+        ("el", "Greek", "el_PP-OCRv5_mobile_rec"),
+        ("th", "Thai", "th_PP-OCRv5_mobile_rec"),
+        ("te", "Telugu", "te_PP-OCRv5_mobile_rec"),
+        ("ta", "Tamil", "ta_PP-OCRv5_mobile_rec"),
+        ("ka", "Georgian", "ka_PP-OCRv3_mobile_rec"),
+    ]),
+]
+
+# Upstream aliases accepted on the CLI, hidden from the GUI list.
+LANG_ALIASES = [
+    ("french", "French (alias)", "latin_PP-OCRv5_mobile_rec"),
+    ("german", "German (alias)", "latin_PP-OCRv5_mobile_rec"),
+]
+
+REC_MOBILE: dict[str, str] = {
+    code: model
+    for _, items in LANG_GROUPS
+    for code, _name, model in items
 }
+REC_MOBILE.update({code: model for code, _name, model in LANG_ALIASES})
+
+LANG_NAMES: dict[str, str] = {
+    code: name for _, items in LANG_GROUPS for code, name, _model in items
+}
+LANG_NAMES.update({code: name for code, name, _model in LANG_ALIASES})
+LANG_GROUP_OF: dict[str, str] = {
+    code: group for group, items in LANG_GROUPS for code, _n, _m in items
+}
+ALL_LANGS: list[str] = list(REC_MOBILE)
+DISPLAY_LANGS: list[tuple[str, str, str]] = [
+    (code, name, model) for _, items in LANG_GROUPS for code, name, model in items
+]
+_NAME_TO_CODE = {name.lower(): code for code, name in LANG_NAMES.items()}
+
+
+def find_lang(text: str) -> str | None:
+    """Resolve a language code, English name or 'Name (code)' text to a code."""
+    if not text:
+        return None
+    t = text.strip()
+    if t in REC_MOBILE:
+        return t
+    low = t.lower()
+    if low in REC_MOBILE:
+        return low
+    if low.endswith(")") and "(" in low:
+        code = low[low.rfind("(") + 1:-1].strip()
+        if code in REC_MOBILE:
+            return code
+    if low in _NAME_TO_CODE:
+        return _NAME_TO_CODE[low]
+    return None
+
+
+def suggest_langs(text: str, limit: int = 3) -> list[str]:
+    """Close matches for an unknown language, for error messages."""
+    import difflib
+    text = (text or "").strip().lower()
+    if not text:
+        return []
+    out: list[str] = []
+    # 1) substring matches on names first ("engl" -> English, "serb" -> rs_latin, rs_cyrillic)
+    for code, name in LANG_NAMES.items():
+        if text in name.lower() or name.lower().startswith(text):
+            if code not in out:
+                out.append(code)
+        if len(out) >= limit:
+            return out
+    # 2) fuzzy matches on codes and names
+    pool = list(REC_MOBILE) + [n.lower() for n in LANG_NAMES.values()]
+    for h in difflib.get_close_matches(text, pool, n=limit * 3, cutoff=0.6):
+        code = h if h in REC_MOBILE else _NAME_TO_CODE.get(h)
+        if code and code not in out:
+            out.append(code)
+        if len(out) >= limit:
+            break
+    return out
+
 
 # --------------------------------------------------------------------------
 # Model presets. "fast" is the default; "balanced" adds table recognition;
@@ -101,10 +228,15 @@ MODEL_SIZES_MB = {
     "en_PP-OCRv5_mobile_rec": 8.0,
     "latin_PP-OCRv5_mobile_rec": 8.2,
     "eslav_PP-OCRv5_mobile_rec": 8.1,
-    "cyrillic_PP-OCRv3_mobile_rec": 9.1,
-    "chinese_cht_PP-OCRv3_mobile_rec": 9.0,
-    "japanese_PP-OCRv3_mobile_rec": 9.0,
-    "korean_PP-OCRv3_mobile_rec": 9.0,
+    "cyrillic_PP-OCRv5_mobile_rec": 8.2,
+    "arabic_PP-OCRv5_mobile_rec": 8.2,
+    "devanagari_PP-OCRv5_mobile_rec": 8.1,
+    "korean_PP-OCRv5_mobile_rec": 13.9,
+    "th_PP-OCRv5_mobile_rec": 8.1,
+    "el_PP-OCRv5_mobile_rec": 8.0,
+    "te_PP-OCRv5_mobile_rec": 8.1,
+    "ta_PP-OCRv5_mobile_rec": 8.1,
+    "ka_PP-OCRv3_mobile_rec": 9.1,
     "PP-LCNet_x1_0_table_cls": 6.9,
     "SLANeXt_wired": 365.8,
     "SLANet_plus": 8.0,
@@ -118,6 +250,17 @@ MODEL_SIZES_MB = {
     "PP-LCNet_x1_0_textline_ori": 6.9,
     "PP-OCRv4_server_seal_det": 114.3,
 }
+
+
+def lang_rows() -> list[tuple[str, str, str, str, float]]:
+    """(group, code, name, rec model, size MB) for --list-langs."""
+    rows = []
+    for group, items in LANG_GROUPS:
+        for code, name, model in items:
+            rows.append((group, code, name, model, MODEL_SIZES_MB.get(model, 0.0)))
+    for code, name, model in LANG_ALIASES:
+        rows.append(("Aliases", code, name, model, MODEL_SIZES_MB.get(model, 0.0)))
+    return rows
 
 
 def model_cache_dir() -> Path:
@@ -138,7 +281,7 @@ def rec_model_for(lang: str) -> str | None:
 
 def required_models(
     profile: str = "fast",
-    lang: str = "rs_latin",
+    lang: str = DEFAULT_LANG,
     *,
     layout: str | None = None,
     det: str | None = None,
@@ -182,7 +325,7 @@ def required_models(
     return out
 
 
-def profile_models(profile: str = "fast", lang: str = "rs_latin") -> list[str]:
+def profile_models(profile: str = "fast", lang: str = DEFAULT_LANG) -> list[str]:
     """Models needed by a profile with its default module switches."""
     prof = PROFILES[profile]
     return required_models(

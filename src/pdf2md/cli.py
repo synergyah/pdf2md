@@ -18,8 +18,9 @@ from pathlib import Path
 
 from . import __version__
 from .models import (
-    PROFILES, format_size, missing_models, model_cache_dir, models_present,
-    models_size_mb, rec_model_for, required_models,
+    DEFAULT_LANG, PROFILES, find_lang, format_size, lang_rows, missing_models,
+    model_cache_dir, models_present, models_size_mb, rec_model_for, required_models,
+    suggest_langs,
 )
 
 def emit_event(kind: str, **data) -> None:
@@ -78,11 +79,15 @@ def render_pdf(path: Path, dpi: int, indices: list[int]):
 
 def resolve_model_names(args) -> tuple[str, str, str]:
     """(layout, detection, recognition) model names for this CLI config."""
-    rec = args.rec_model or rec_model_for(args.lang)
+    code = find_lang(args.lang)  # accept code, English name or "Name (code)"
+    rec = args.rec_model or rec_model_for(code or args.lang)
     if rec is None:
+        hints = suggest_langs(args.lang)
+        extra = f" Did you mean: {', '.join(hints)}?" if hints else ""
         raise SystemExit(
-            f"unknown --lang {args.lang!r}; supported: en, ch, rs_latin, rs_cyrillic, "
-            f"ru, uk, bg, de, fr, ... (any PaddleOCR lang code) — or pass --rec-model explicitly"
+            f"unknown --lang {args.lang!r}.{extra} "
+            f"Run 'pdf2md --list-langs' for all supported codes/names "
+            f"(or pass --rec-model explicitly)."
         )
     det = args.det_model or PROFILES[args.profile]["det"]
     layout = args.layout_model or PROFILES[args.profile]["layout"]
@@ -155,8 +160,12 @@ def main(argv=None) -> int:
                     help="model preset: fast (~18 MB models, no tables), "
                          "balanced (~670 MB, +tables), full (~1.9 GB, server models; "
                          "+1.4 GB with --chart)")
-    pa.add_argument("--lang", default="rs_latin",
-                    help="document language: rs_latin (Serbian Latin, default), rs_cyrillic, en, ch, de, fr, ...")
+    pa.add_argument("--lang", default=DEFAULT_LANG,
+                    help=f"document language code or English name (default: {DEFAULT_LANG}); "
+                         f"~112 codes, see --list-langs")
+    pa.add_argument("--list-langs", nargs="?", const="", default=None, metavar="PATTERN",
+                    help="print supported languages (code, name, model, size) and exit; "
+                         "optional substring filter")
     pa.add_argument("--dpi", type=int, default=200,
                     help="render resolution for PDF pages (default: 200; use 300 for small print)")
     pa.add_argument("--pages", default=None,
@@ -202,6 +211,19 @@ def main(argv=None) -> int:
                          "(default: refuse and print the command to fetch them)")
     args = pa.parse_args(argv)
     resolve_bools(args)
+
+    if args.list_langs is not None:
+        pat = args.list_langs.strip().lower()
+        print(f"{'code':14s} {'language':24s} {'group':26s} {'rec model':34s} {'MB':>5s}")
+        n = 0
+        for group, code, name, model, mb in lang_rows():
+            if pat and pat not in f"{code} {name} {group} {model}".lower():
+                continue
+            print(f"{code:14s} {name:24s} {group:26s} {model:34s} {mb:5.1f}")
+            n += 1
+        print(f"\n{n} language(s) shown" + (f" matching {pat!r}" if pat else ""))
+        return 0
+
     if args.offline and args.allow_download:
         pa.error("--offline and --allow-download are mutually exclusive")
     if args.offline:

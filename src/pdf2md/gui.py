@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer, QUrl
+from PySide6.QtWidgets import QCompleter
 from PySide6.QtGui import QDesktopServices, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
@@ -23,24 +24,14 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from .models import (
-    BALANCED_MODELS, BALANCED_SIZE_MB, format_size, missing_models, model_cache_dir,
-    models_present, models_size_mb, profile_models,
+    BALANCED_MODELS, BALANCED_SIZE_MB, DEFAULT_LANG, DISPLAY_LANGS, find_lang,
+    format_size, missing_models, model_cache_dir, models_present, models_size_mb,
+    profile_models, suggest_langs,
 )
 
 CONFIG_FILE = Path.home() / ".config" / "pdf2md" / "gui.json"
 SUPPORTED_SUFFIX = {".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 
-LANGS = [
-    ("Serbian (Latin)", "rs_latin"),
-    ("Serbian (Cyrillic)", "rs_cyrillic"),
-    ("English", "en"),
-    ("Croatian", "hr"),
-    ("Slovenian", "sl"),
-    ("German", "de"),
-    ("French", "fr"),
-    ("Russian", "ru"),
-    ("Chinese", "ch"),
-]
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 SPLIT_RE = re.compile(r"[\r\n]+")
@@ -193,8 +184,19 @@ class MainWindow(QMainWindow):
 
         grid.addWidget(QLabel("Language:"), 0, 0)
         self.lang_combo = QComboBox()
-        for text, code in LANGS:
-            self.lang_combo.addItem(text, code)
+        for code, name, _model in DISPLAY_LANGS:
+            self.lang_combo.addItem(f"{name} ({code})", code)
+        self.lang_combo.setEditable(True)
+        self.lang_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        comp = QCompleter(self.lang_combo.model(), self.lang_combo)
+        comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        comp.setFilterMode(Qt.MatchFlag.MatchContains)
+        comp.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.lang_combo.setCompleter(comp)
+        self.lang_combo.setToolTip(
+            f"OCR language — {len(DISPLAY_LANGS)} languages; type to filter "
+            "(e.g. 'german', 'serb', 'ar'), or see `pdf2md --list-langs`"
+        )
         grid.addWidget(self.lang_combo, 0, 1)
 
         grid.addWidget(QLabel("Resolution:"), 0, 2)
@@ -296,6 +298,8 @@ class MainWindow(QMainWindow):
         v.addWidget(self.log)
 
         self.lang_combo.currentIndexChanged.connect(lambda _i: self._refresh_models())
+        self.lang_combo.activated.connect(lambda _i: self._normalize_lang())
+        self.lang_combo.lineEdit().editingFinished.connect(self._normalize_lang)
 
     # ---------------- config ----------------
     def _load_config(self):
@@ -304,7 +308,8 @@ class MainWindow(QMainWindow):
             cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         except Exception:
             pass
-        idx = self.lang_combo.findData(cfg.get("lang", "rs_latin"))
+        lang = find_lang(str(cfg.get("lang", DEFAULT_LANG))) or DEFAULT_LANG
+        idx = self.lang_combo.findData(lang)
         if idx >= 0:
             self.lang_combo.setCurrentIndex(idx)
         self.dpi_spin.setValue(int(cfg.get("dpi", 200)))
@@ -320,7 +325,7 @@ class MainWindow(QMainWindow):
 
     def _save_config(self):
         cfg = {
-            "lang": self.lang_combo.currentData(),
+            "lang": self._current_lang(),
             "dpi": self.dpi_spin.value(),
             "pages": self.pages_edit.text().strip(),
             "balanced": self.balanced_cb.isChecked(),
@@ -386,7 +391,29 @@ class MainWindow(QMainWindow):
 
     # ---------------- models panel / explicit downloads ----------------
     def _current_lang(self) -> str:
-        return self.lang_combo.currentData()
+        code = find_lang(self.lang_combo.currentText())
+        if code is None:
+            code = find_lang(str(self.lang_combo.currentData() or ""))
+        return code or DEFAULT_LANG
+
+    def _normalize_lang(self):
+        """Turn free text in the Language box into the canonical 'Name (code)' item."""
+        code = find_lang(self.lang_combo.currentText())
+        if code is None:
+            txt = self.lang_combo.currentText().strip()
+            if txt:
+                hints = suggest_langs(txt)
+                extra = f" Did you mean: {', '.join(hints)}?" if hints else ""
+                self.status.setText(f"Unknown language: {txt!r}.{extra}")
+                self._log(f"[gui] Unknown language {txt!r}.{extra} "
+                          f"Use `pdf2md --list-langs` to see all codes.")
+            return
+        idx = self.lang_combo.findData(code)
+        if idx >= 0:
+            self.lang_combo.blockSignals(True)
+            self.lang_combo.setCurrentIndex(idx)
+            self.lang_combo.blockSignals(False)
+        self._refresh_models()
 
     def _refresh_models(self):
         """Update the Models panel (status + Download buttons) for the current language."""
@@ -477,6 +504,10 @@ class MainWindow(QMainWindow):
         if not self.pdf:
             self.status.setText("Choose a PDF first.")
             return
+        if find_lang(self.lang_combo.currentText()) is None:
+            self._normalize_lang()
+            self._log("[gui] Pick a language from the list before converting.")
+            return
         profile = "balanced" if self.balanced_cb.isChecked() else "fast"
         missing = missing_models(profile_models(profile, self._current_lang()))
         if missing:
@@ -501,7 +532,7 @@ class MainWindow(QMainWindow):
         args = _cli_command(
             str(self.pdf),
             "--profile", "balanced" if self.balanced_cb.isChecked() else "fast",
-            "--lang", self.lang_combo.currentData(),
+            "--lang", self._current_lang(),
             "--dpi", str(self.dpi_spin.value()),
             "--events",
         )

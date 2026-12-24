@@ -38,9 +38,9 @@ listed below reports `license: apache-2.0`):
 |---|---|---|
 | PP-DocLayout-S / PP-DocLayout-M / PP-DocLayout_plus-L | 5 / 24 / 130 MB | layout detection (`fast` / `balanced` / `full`) |
 | PP-OCRv5_mobile_det, PP-OCRv5_server_det | 5 / 88 MB | text detection |
-| PP-OCRv5_mobile_rec, PP-OCRv5_server_rec | 17 / 85 MB | Chinese + English text recognition |
-| en_PP-OCRv5_mobile_rec, latin_PP-OCRv5_mobile_rec, eslav_PP-OCRv5_mobile_rec | 8 MB each | language-specific text recognition |
-| chinese_cht/japanese/korean_PP-OCRv3_mobile_rec | ~9 MB each | other scripts |
+| PP-OCRv5_mobile_rec, PP-OCRv5_server_rec | 17 / 85 MB | Chinese (simplified/traditional) + Japanese + English text recognition |
+| en_PP-OCRv5_mobile_rec, latin_PP-OCRv5_mobile_rec, eslav_PP-OCRv5_mobile_rec, cyrillic_PP-OCRv5_mobile_rec, arabic_PP-OCRv5_mobile_rec, devanagari_PP-OCRv5_mobile_rec, korean_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, el_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec | 8–17 MB each | script/language recognition models (112 language codes in total) |
+| ka_PP-OCRv3_mobile_rec | 9 MB | Georgian |
 | PP-LCNet_x1_0_table_cls, SLANeXt_wired, SLANet_plus, RT-DETR-L_wired_table_cell_det, RT-DETR-L_wireless_table_cell_det | 640 MB total | table recognition (`balanced`) |
 | PP-FormulaNet_plus-L | 736 MB | formula recognition (`full`, `--formula`) |
 | PP-Chart2Table | 1.4 GB | chart parsing (`--chart`) |

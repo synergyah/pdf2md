@@ -12,14 +12,16 @@ keys, everything runs on your machine (CPU is fine; a GPU is optional).
 
 - Scanned / image-only PDFs → one **Markdown** file plus extracted images
 - Layout-aware: headings, paragraphs, tables, figures, headers/footers removed
-- **Fast** by default (≈18 MB of models); **Balanced** adds table recognition
+- **Fast** by default (≈18 MB of models for English); **Balanced** adds table recognition
   (≈680 MB, one-time download); **Full** adds server-grade models, formulas,
   stamps, orientation and region detection (≈1.9 GB)
 - **No silent downloads**: the GUI has a Models panel where you pick what to
   fetch (with sizes, source and license shown); the CLI refuses to convert
   until the needed models are present and prints the exact command to get them
-- Languages: Serbian (Latin & Cyrillic), English, Croatian, Slovenian, German,
-  French, Russian, Chinese and every other PaddleOCR language code
+- **112 language codes / 10 scripts** (English default, `--lang en`);
+  13 recognition models of 8–17 MB each — only the chosen language's model is
+  downloaded. Codes or English names accepted (`--lang English`), full list via
+  `pdf2md --list-langs`
 - Page selection (`--pages 1-3,7`), DPI control, per-page Markdown/JSON output
 - GUI with drag & drop, live progress, cancel, "Open .md" — conversion runs in
   a child process, so a crash can never take the window down
@@ -60,11 +62,13 @@ Model cache: `~/.paddlex/official_models` (or `$PADDLE_PDX_CACHE_HOME/official_m
 ### CLI
 
 ```bash
-pdf2md --download-only --profile fast       # fetch the default models (~18 MB) once
+pdf2md --list-langs                         # all 112 languages, models and sizes
+pdf2md --download-only --profile fast       # fetch the default (English) models (~18 MB) once
 pdf2md scanned.pdf                          # → scanned_md/scanned.md + imgs/
 pdf2md scanned.pdf -o out --dpi 300         # higher resolution for small print
 pdf2md scanned.pdf --pages 1-3,7 --json     # page subset, per-page JSON
-pdf2md scanned.pdf --lang en
+pdf2md scanned.pdf --lang de                       # code…
+pdf2md scanned.pdf --lang "Serbian (Cyrillic)"     # …or English name
 pdf2md --download-only --profile balanced --lang en   # fetch models for another profile/lang
 pdf2md scanned.pdf --offline                # never touch the network (fail if models missing)
 ```
@@ -78,7 +82,8 @@ run).
 |---|---|
 | `-o, --out DIR` | output directory (default: `<pdf_dir>/<stem>_md`) |
 | `--profile fast\|balanced\|full` | model preset (default `fast`) |
-| `--lang CODE` | document language, default `rs_latin` (see table below) |
+| `--lang X` | document language code or English name, default `en` (see table below) |
+| `--list-langs [PATTERN]` | print supported languages (code, name, group, model, size) and exit |
 | `--dpi N` | PDF render resolution, default 200 (300 for small print) |
 | `--pages SPEC` | 1-based page selection, e.g. `1-3,7` or `5-` |
 | `--table/--no-table`, `--formula`, `--chart`, `--seal`, `--region`, `--orient`, `--unwarp`, `--textline-orient` | enable/disable individual modules (override the profile) |
@@ -111,9 +116,12 @@ pdf2md-gui scanned.pdf     # window with a file preselected
 
 - **Drop zone**: drag a PDF in (native Wayland drag & drop) or click to pick
   one; shows name, page count and size, plus the output path
-- **Language / Resolution / Pages** — persisted in `~/.config/pdf2md/gui.json`
-- **Models panel** — one row per profile (`fast 3 models · 18 MB`,
-  `balanced 9 models · 684 MB`, `full 12 models · 1.9 GB`) with
+- **Language** — searchable dropdown with all 110 languages (`English (en)`
+  default; type to filter: `german`, `serb`, `ar`…); **Resolution**;
+  **Pages** — persisted in `~/.config/pdf2md/gui.json`
+- **Models panel** — one row per profile, computed for the selected language
+  (`fast 3 models · 18 MB` for English, `… · 27 MB` for Chinese, `balanced 9 …`,
+  `full 12 … · 1.9 GB`) with
   `✓ downloaded` / `not downloaded` / `partial (n/m)` and a **Download** button
   per row; shows the model folder and an **Open folder** button (drop model
   folders there to use them offline). Nothing is downloaded automatically.
@@ -162,16 +170,39 @@ table.
 
 ## Languages
 
-| `--lang` | Recognition model | Notes |
-|---|---|---|
-| `rs_latin` (default) | `latin_PP-OCRv5_mobile_rec` | Serbian Latin, verified good |
-| `en` | `en_PP-OCRv5_mobile_rec` | |
-| `de`, `fr`, `hr`, `sl`, … | `latin_PP-OCRv5_mobile_rec` | all Latin-script codes |
-| `rs_cyrillic`, `ru`, `uk`, `bg` | `eslav_PP-OCRv5_mobile_rec` | see Limitations |
-| `ch` | `PP-OCRv5_mobile_rec` | Chinese + English |
+Default is **`en`**. The CLI and GUI accept the language code (`de`), the
+English name (`German`) or both (`German (de)`). All supported languages:
 
-Override with `--rec-model PP-OCRv5_server_rec` (85 MB, more accurate, 2–3×
-slower).
+```bash
+pdf2md --list-langs            # table: code, language, group, rec model, MB
+pdf2md --list-langs serb       # filter
+```
+
+112 codes are covered by 13 mobile recognition models (8–17 MB each, Apache-2.0);
+only the selected language's model is downloaded.
+
+| Group (codes) | Codes | Recognition model |
+|---|---|---|
+| English | `en` | `en_PP-OCRv5_mobile_rec` 8 MB |
+| Chinese (simplified/traditional), Japanese | `ch`, `chinese_cht`, `japan` | `PP-OCRv5_mobile_rec` 17 MB |
+| Korean | `korean` | `korean_PP-OCRv5_mobile_rec` 14 MB |
+| Latin script (47 codes) | `af az bs ca cs cy da de es et eu fi fr ga gl hr hu id is it ku la lb lt lv mi ms mt nl no oc pi pl pt qu rm ro rs_latin sk sl sq sv sw tl tr uz vi` (+ aliases `french`, `german`) | `latin_PP-OCRv5_mobile_rec` 8 MB |
+| East Slavic Cyrillic | `ru`, `be`, `uk` | `eslav_PP-OCRv5_mobile_rec` 8 MB |
+| Cyrillic script (30 codes) | `rs_cyrillic bg mn mk kk ky tg tt ba cv abq ady ava che dar inh kbd lbe lez mhr mo os sah tab tyv udm xal bua kaa kv` | `cyrillic_PP-OCRv5_mobile_rec` 8 MB |
+| Arabic script | `ar`, `fa`, `ur`, `ug`, `ps`, `sd`, `bal` | `arabic_PP-OCRv5_mobile_rec` 8 MB |
+| Devanagari script | `hi`, `mr`, `ne`, `sa`, `bh`, `mai`, `bho`, `mah`, `sck`, `new`, `gom`, `bgc`, `ang` | `devanagari_PP-OCRv5_mobile_rec` 8 MB |
+| Greek, Thai, Telugu, Tamil | `el`, `th`, `te`, `ta` | `el_…`, `th_…`, `te_…`, `ta_PP-OCRv5_mobile_rec` 8 MB each |
+| Georgian | `ka` | `ka_PP-OCRv3_mobile_rec` 9 MB |
+
+Notes:
+
+- Serbian (Latin) → `latin_PP-OCRv5_mobile_rec`; Serbian (Cyrillic) →
+  `cyrillic_PP-OCRv5_mobile_rec` (verified: љ њ ћ ђ џ ј recognised on the
+  sample; occasional case slips like `Љ → љ`).
+- `--rec-model PP-OCRv5_server_rec` (85 MB, more accurate, 2–3× slower) can be
+  forced for any language.
+- Unknown codes produce a suggestion (`Did you mean: en?`) and exit with an
+  error; `--list-langs` is the authoritative list.
 
 ## Licensing
 
@@ -216,15 +247,23 @@ templates (assets/), scripts/install.sh, tests/, samples/, docs/
 ## Verified on this machine (2026-12-24)
 
 - `samples/demo_scan.pdf` (A4 raster image: 3 headings, paragraph with
-  č ć ž š đ, a table), 200 dpi, default `fast`: first page 3–4 s, text 100%
-  correct, table exported as an image (expected without `--table`).
-- `samples/demo_cirilica_pages.pdf` (2 pages, Cyrillic) with `--lang
-  rs_cyrillic`: general Cyrillic OK, but Serbian-specific letters
-  љ њ ћ ђ џ ј are confused or dropped (`hирилици`, `лн.`); the PaddleOCR
-  `cyrillic_PP-OCRv3_mobile_rec` is worse (Latin homoglyphs like `HacTaBaK`).
-  Review Cyrillic output manually.
+  č ć ž š đ, a table), 200 dpi, `fast` + `--lang rs_latin`: first page 3–4 s,
+  text 100% correct, table exported as an image (expected without `--table`).
+  With the default `--lang en` the same Serbian text loses diacritics
+  (`IZVETAJ`) — pick the language of your document.
+- `samples/demo_cirilica_pages.pdf` (2 pages, Cyrillic), `--lang rs_cyrillic`
+  → `cyrillic_PP-OCRv5_mobile_rec`: all lines correct including
+  `Слова: љ њ ћ ђ џ ј Ђ љ њ Ћ Џ.` (only a case slip: `Љ → љ`). Older models
+  were clearly worse: `eslav_PP-OCRv5` dropped/mismapped Serbian letters, and
+  `cyrillic_PP-OCRv3` produced Latin homoglyphs (`HacTaBaK`).
 - `--pages`, `--json`, `--page-md`, `--page-markers`, image extraction and
   concatenation across pages — verified.
+- Language table (2026-12-24): 112 codes → 13 models, every model has a known
+  size (unit-tested); `--list-langs [PATTERN]`, `--lang English` /
+  `--lang "Serbian (Cyrillic)"` names, `Did you mean:` suggestions; GUI default
+  is `English (en)`, searchable combo with 110 languages, Models panel
+  recalculates per language (en 18 MB, zh 27 MB); GUI conversion with
+  `rs_cyrillic` from config → correct Cyrillic output.
 - GUI (`pdf2md-gui`) under Sway/Wayland: Models panel shows per-profile status
   and sizes; Convert with missing models → consent dialog; **No** downloads
   nothing (cache stays empty, no output); **Yes** runs `--download-only
@@ -249,7 +288,8 @@ Not run end-to-end yet: the full `balanced` model download → table Markdown
 - No semantic cleanup of headers/footers — only what the layout model labels.
 - Two-column layouts may occasionally be read out of order.
 - Handwriting is not supported (printed text only).
-- Serbian Cyrillic letters (љ њ ћ ђ џ) need manual review.
+- Serbian Cyrillic works with `cyrillic_PP-OCRv5_mobile_rec`; expect
+  occasional letter-case slips — proofread.
 
 ## Credits
 
