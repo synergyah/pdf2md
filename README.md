@@ -36,8 +36,11 @@ Each release ships:
   CPython 3.13, PaddlePaddle, PaddleOCR, PaddleX, pypdfium2 and PySide6 are
   bundled. Model weights are **not** bundled — pick them in the GUI Models
   panel (or `--download-only`) once, after which the app is fully offline.
-- **`pdf2md-<version>-src.tar.gz`** — source snapshot of the tag (GitHub also
-  attaches its own Source code zip/tar.gz automatically).
+- **`SHA256SUMS`** — checksum of the release assets.
+
+Source code is not duplicated as a release asset: GitHub attaches the
+**Source code (zip/tar.gz)** archives for the `v<version>` tag automatically
+(or clone the repository and run `./scripts/install.sh`).
 
 ```bash
 chmod +x pdf2md-0.4.1-x86_64.AppImage
