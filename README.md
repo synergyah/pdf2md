@@ -54,6 +54,8 @@ chmod +x pdf2md-0.4.1-x86_64.AppImage
   mount), run it with `APPIMAGE_EXTRACT_AND_RUN=1`.
 - The AppImage uses the same model cache as a pip install
   (`~/.paddlex/official_models`), so models downloaded once are shared.
+  Deleting the AppImage does **not** delete them — see
+  [Removing the AppImage and models](#removing-the-appimage-and-models).
 - First use: open the GUI → Models panel → **Download** `fast` (~18 MB) →
   convert.
 
@@ -204,6 +206,45 @@ table.
   (`table`, `formula`, `chart`, `seal`, `region`, `orient`, `unwarp`,
   `textline_orient`) — you download only the language's recognition model, e.g.
   `en_PP-OCRv5_mobile_rec` for `--lang en` instead of the Latin one.
+
+### Removing the AppImage and models
+
+The AppImage is a single file — deleting it removes the application, but the
+model weights are **not** inside it and stay on disk (in the shared PaddleX
+cache, also used by a pip install).
+
+Where they are:
+
+- default: `~/.paddlex/official_models`
+- if `PADDLE_PDX_CACHE_HOME` is set: `$PADDLE_PDX_CACHE_HOME/official_models`
+  (the GUI Models panel shows the effective path on the `Folder:` line)
+- sizes: `fast` ≈18 MB, `balanced` ≈684 MB, `full` ≈1.9 GB, `--chart` +1.4 GB;
+  check with `du -sh ~/.paddlex/official_models`
+
+Delete all downloaded models:
+
+```bash
+rm -rf ~/.paddlex/official_models
+# or, with a custom cache:
+rm -rf "${PADDLE_PDX_CACHE_HOME:-$HOME/.paddlex}/official_models"
+```
+
+(That removes every PaddleX official model in this account's cache, including
+ones used by a separately pip-installed PaddleOCR/PaddleX — the next
+`pdf2md --download-only` or GUI **Download** fetches them again.)
+
+Delete only one model — remove its folder inside the cache:
+
+```bash
+ls ~/.paddlex/official_models                  # see what is there
+rm -rf ~/.paddlex/official_models/en_PP-OCRv5_mobile_rec
+```
+
+GUI settings live in `~/.config/pdf2md/gui.json` (language, DPI, pages) —
+delete that file too for a clean slate. If you installed with
+`./scripts/install.sh` (not the AppImage), also remove the symlinks
+`~/.local/bin/pdf2md`, `~/.local/bin/pdf2md-gui`, the
+`~/.local/share/applications/pdf2md-gui.desktop` entry and the cloned `.venv`.
 
 ## Languages
 
