@@ -30,6 +30,10 @@ keys, everything runs on your machine (CPU is fine; a GPU is optional).
 
 ## Download (GitHub Releases)
 
+> **Linux x86_64 only.** The AppImage is a Linux binary (glibc ≥ 2.34) and
+> cannot be run directly on Windows or macOS. On Windows, run it inside
+> **WSL2 (Ubuntu)** — see [Running on Windows (WSL2)](#running-on-windows-wsl2).
+
 Each release ships:
 
 - **`pdf2md-<version>-x86_64.AppImage`** (~451 MB) — self-contained CLI + GUI:
@@ -50,14 +54,53 @@ chmod +x pdf2md-0.4.1-x86_64.AppImage
 ./pdf2md-0.4.1-x86_64.AppImage --list-langs
 ```
 
-- Linux x86_64, glibc ≥ 2.34. If FUSE is unavailable (`./…AppImage` fails to
-  mount), run it with `APPIMAGE_EXTRACT_AND_RUN=1`.
+- Linux x86_64, glibc ≥ 2.34 — the AppImage runs on Linux only (on Windows use
+  WSL2, below; macOS is not supported). If FUSE is unavailable
+  (`./…AppImage` fails to mount), run it with `APPIMAGE_EXTRACT_AND_RUN=1`.
 - The AppImage uses the same model cache as a pip install
   (`~/.paddlex/official_models`), so models downloaded once are shared.
   Deleting the AppImage does **not** delete them — see
   [Removing the AppImage and models](#removing-the-appimage-and-models).
 - First use: open the GUI → Models panel → **Download** `fast` (~18 MB) →
   convert.
+
+### Running on Windows (WSL2)
+
+The AppImage is a Linux binary; on Windows run it inside **WSL2** with Ubuntu
+(Windows 10 2004+ or Windows 11, x86_64). One-time setup, in PowerShell
+(admin):
+
+```powershell
+wsl --install -d Ubuntu
+```
+
+Then in the **Ubuntu** terminal (WSL):
+
+```bash
+sudo apt update && sudo apt install -y ca-certificates curl
+mkdir -p ~/pdf2md && cd ~/pdf2md
+curl -LO https://github.com/synergyah/pdf2md/releases/download/v0.4.1/pdf2md-0.4.1-x86_64.AppImage
+curl -LO https://github.com/synergyah/pdf2md/releases/download/v0.4.1/SHA256SUMS
+sha256sum -c SHA256SUMS
+chmod +x pdf2md-0.4.1-x86_64.AppImage
+./pdf2md-0.4.1-x86_64.AppImage --version          # -> pdf2md 0.4.1
+./pdf2md-0.4.1-x86_64.AppImage scanned.pdf -o out
+```
+
+- **FUSE error** (`dlopen(): error loading libfuse.so.2`): either
+  `sudo apt install -y libfuse2`, or run without FUSE:
+  `APPIMAGE_EXTRACT_AND_RUN=1 ./pdf2md-0.4.1-x86_64.AppImage ...` (works on
+  every WSL2 setup).
+- **GUI**: `./pdf2md-0.4.1-x86_64.AppImage` opens the window through **WSLg**
+  on Windows 11 (built in). On Windows 10 use an X server (e.g. VcXsrv) and
+  set `DISPLAY`; the CLI works without any of this.
+- **Files**: put the PDF in the WSL filesystem (`~/pdf2md`, shown in Explorer
+  as `\\wsl$\Ubuntu\home\<user>\pdf2md`) for speed, or use a Windows folder
+  via `/mnt/c/Users/<you>/...` (slower, but directly visible in Explorer).
+  Output `<name>.md` + `imgs/` is written next to the PDF.
+- **Models** stay inside WSL in `~/.paddlex/official_models`; deleting the
+  AppImage does not remove them — see
+  [Removing the AppImage and models](#removing-the-appimage-and-models).
 
 ## Install
 
