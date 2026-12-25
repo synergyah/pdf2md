@@ -10,7 +10,7 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10,<3.14"
-authors = [{ name = "pdf2md contributors" }]
+authors = [{ name = "Synergyah", email = "contact@synergyah.com" }]
 keywords = ["pdf", "ocr", "markdown", "scanned-documents", "paddleocr", "pp-structurev3"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -23,7 +23,7 @@ classifiers = [
     "Topic :: Text Processing :: Markup :: Markdown",
     "Topic :: Multimedia :: Graphics :: Capture :: Scanners",
 ]
-# Pinned to the versions tested together (see README: "Verified").
+# Pinned to the versions tested together (see README: "Tested").
 dependencies = [
     "paddlepaddle==3.2.2",
     "paddleocr==3.8.0",

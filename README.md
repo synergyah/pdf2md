@@ -60,7 +60,7 @@ Requirements: Linux with Python 3.10–3.13 (or use the AppImage above, which
 needs none). `uv` is used to fetch Python 3.13 if the system has none.
 
 ```bash
-git clone <your-repo-url> pdf2md && cd pdf2md
+git clone https://github.com/synergyah/pdf2md.git pdf2md && cd pdf2md
 ./scripts/install.sh
 ```
 
@@ -280,7 +280,7 @@ assets/ (icon, desktop template), scripts/install.sh, scripts/build_appimage.sh,
 tests/, samples/, docs/
 ```
 
-## Verified on this machine (2026-12-24)
+## Tested (2026-12-24, Linux x86_64)
 
 - `samples/demo_scan.pdf` (A4 raster image: 3 headings, paragraph with
   č ć ž š đ, a table), 200 dpi, `fast` + `--lang rs_latin`: first page 3–4 s,
